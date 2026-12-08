@@ -273,3 +273,9 @@ outer edge. There is no multipart upload endpoint. The application's
 creation budget is shared via Redis; read/control budgets are per process.
 Validate the resolved topology, certificate, redirect, limiting policy and
 secret rotation in the target environment before making it public.
+
+Runtime images use digest-pinned upstream bases and apply Alpine package
+updates at build time. The resulting image digest, not a reconstruction
+from current Alpine repositories, identifies the exact reviewed artifact.
+Rebuild the images before a release, scan the final images, and retain the
+existing HIGH/CRITICAL failure gate.
