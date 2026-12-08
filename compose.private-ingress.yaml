@@ -1,0 +1,10 @@
+# Apply after compose.yaml and compose.proxy.yaml, using Compose 2.24.4+.
+# Only the reverse proxy is reachable from a host-side TLS ingress.
+services:
+  api:
+    ports: !reset []
+    networks: !override [private]
+  proxy:
+    networks: !override [private, ingress]
+    ports:
+      - "127.0.0.1:${ATP_PROXY_PORT:-8080}:8080"
