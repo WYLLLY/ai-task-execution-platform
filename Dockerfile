@@ -12,7 +12,8 @@ FROM python:3.14.10-alpine3.24@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81b
 ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
-RUN rm -rf /usr/local/lib/python3.14/ensurepip \
+RUN apk upgrade --no-cache \
+    && rm -rf /usr/local/lib/python3.14/ensurepip \
     /usr/local/lib/python3.14/site-packages/pip \
     /usr/local/lib/python3.14/site-packages/pip-*.dist-info /usr/local/bin/pip*
 COPY --from=build /app/tokenizer-cache /app/tokenizer-cache

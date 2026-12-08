@@ -250,3 +250,34 @@ its original SSE failure, the maintained TDD correction and the complete rerun.
 The image verification job retains the raw Trivy reports for the application,
 PostgreSQL, Redis and proxy. Existing Debian-based PostgreSQL deployments need
 a logical restore to fresh Alpine volumes, as described in the delivery runbook.
+
+### Private ingress boundary
+
+The base Compose file exposes a direct API port on loopback for local
+development. That path is not a public ingress and does not apply the
+proxy's global request policy. To make Nginx the only host-facing listener
+in a private topology, apply these overlays in order (Docker Compose
+2.24.4+): `compose.yaml`, `compose.proxy.yaml`,
+`compose.private-ingress.yaml`. The latter removes the direct API host port
+and puts the API only on the private network. The proxy binds to loopback
+on port 8080 by default. This is a private topology, not a complete public
+release configuration.
+
+For external access, terminate TLS at a maintained host-side edge with a
+trusted certificate, redirect or reject HTTP, and forward solely to that
+loopback proxy. Do not expose the database, Redis, worker or API directly.
+The proxy caps request bodies at 1 MiB and applies per-peer (60 req/s,
+burst 100) and deployment-wide (120 req/s, burst 200) budgets. IP-based
+limits at the internal proxy see its direct peer. Apply client-level limits
+at the TLS edge rather than trusting user-supplied forwarding headers.
+Retain finite client-header, client-body and total request limits at the
+outer edge. There is no multipart upload endpoint. The application's
+creation budget is shared via Redis; read/control budgets are per process.
+Validate the resolved topology, certificate, redirect, limiting policy and
+secret rotation in the target environment before making it public.
+
+Runtime images use digest-pinned upstream bases and apply Alpine package
+updates at build time. The resulting image digest, not a reconstruction
+from current Alpine repositories, identifies the exact reviewed artifact.
+Rebuild the images before a release, scan the final images, and retain the
+existing HIGH/CRITICAL failure gate.
