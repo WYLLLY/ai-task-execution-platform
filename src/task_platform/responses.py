@@ -3,6 +3,7 @@
 import hashlib
 import os
 import tempfile
+from functools import lru_cache
 from importlib.metadata import version
 from pathlib import Path
 from typing import Literal, Self
@@ -59,13 +60,8 @@ def price(
     return (numerator + 999999) // 1000000
 
 
-def estimate_input(payload: bytes) -> int:
-    # Whole wire payload, including schemas/protocol history. Explicit 25% + 256
-    # framing margin; this is conservative estimation, never provider-invoice proof.
-    directory = os.environ.get(
-        "TIKTOKEN_CACHE_DIR",
-        os.environ.get("DATA_GYM_CACHE_DIR", str(Path(tempfile.gettempdir()) / "data-gym-cache")),
-    )
+@lru_cache(maxsize=1)
+def _verified_tokenizer(directory: str) -> tiktoken.Encoding:
     asset = Path(directory) / "fb374d419588a4632f3f557e76b4b70aebbca790"
     try:
         data = asset.read_bytes()
@@ -78,7 +74,17 @@ def estimate_input(payload: bytes) -> int:
         != "446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d"
     ):
         raise ValueError("tokenizer_asset_invalid")
-    count = len(tiktoken.get_encoding("o200k_base").encode(payload.decode(), disallowed_special=()))
+    return tiktoken.get_encoding("o200k_base")
+
+
+def estimate_input(payload: bytes) -> int:
+    # Validate the immutable asset once per process and reuse the in-memory encoding.
+    # Whole wire payload includes schemas and history, with 25% + 256 framing margin.
+    directory = os.environ.get(
+        "TIKTOKEN_CACHE_DIR",
+        os.environ.get("DATA_GYM_CACHE_DIR", str(Path(tempfile.gettempdir()) / "data-gym-cache")),
+    )
+    count = len(_verified_tokenizer(directory).encode(payload.decode(), disallowed_special=()))
     return (count * 5 + 3) // 4 + 256
 
 
@@ -190,7 +196,15 @@ def parse_output(profile: ProviderProfile, value: object) -> Outcome:
         if value.get("status") != "completed":
             raise ValueError("Incomplete response")
         items = value.get("output")
-        if not isinstance(items, list) or not 1 <= len(items) <= 5 or len(encode(items)) > 65536:
+        if not isinstance(items, list) or not 1 <= len(items) <= 5:
+            raise ValueError("Invalid items")
+        try:
+            encoded_items = encode(items)
+        except TypeError as error:
+            # The strict input decoder preserves fractional numbers as Decimal.
+            # Unsupported protocol metadata cannot enter the durable checkpoint.
+            raise ValueError("Protocol items cannot be replayed as JSON") from error
+        if len(encoded_items) > 65536:
             raise ValueError("Invalid items")
         canonical: list[dict[str, object]] = []
         for item in items:
