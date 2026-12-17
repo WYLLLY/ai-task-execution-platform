@@ -44,6 +44,8 @@ Bearer credentials belong in headers, never URLs. Responses disable caching. Val
 ## Verification
 
 ```sh
+uv sync --frozen
+make prepare-tokenizer
 make lint
 make typecheck
 make test-unit
@@ -62,6 +64,8 @@ make verify-release-image
 make smoke-compose
 docker compose -p atp-m1-test -f compose.yaml -f compose.demo.yaml down --volumes --remove-orphans
 ```
+
+Run `make prepare-tokenizer` before host tests or starting a native Responses worker. Keep the same tokenizer cache directory for preparation and verification. The worker checks the pinned asset before loading its provider key.
 
 Integration tests use a **disposable** `atp-m1-test` Compose project and real PostgreSQL/Redis. They include destructive migration round-trips; never point them at a populated development or production database. No silent skips are used for missing infrastructure. Local demo and test projects share the default API host port: stop one before starting the other, or set `API_PORT`.
 

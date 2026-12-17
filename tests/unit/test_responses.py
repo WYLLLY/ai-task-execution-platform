@@ -1,9 +1,17 @@
 """Synthetic Responses contracts; these tests never contact OpenAI."""
 
 import json
+import os
+import shutil
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from typing import NoReturn
 
 import pytest
 
+from task_platform import provider_commands
+from task_platform.command_schemas import parse_command
 from task_platform.responses import build_request, parse_output, price, validate_profile
 
 
@@ -285,3 +293,52 @@ def test_missing_tokenizer_asset_fails_closed_without_runtime_download(
     monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(tmp_path))
     with pytest.raises(ValueError, match="tokenizer_asset"):
         estimate_input(b"{}")
+
+
+def test_fractional_protocol_metadata_retains_valid_usage_in_rejected_outcome() -> None:
+    raw = response()
+    items = raw["output"]
+    assert isinstance(items, list)
+    items[0]["model_metadata"] = {"fraction": 0.125}
+    decoded, _ = parse_command(json.dumps(raw).encode())
+    outcome = parse_output(validate_profile(profile_data()), decoded)
+    assert (outcome.outcome, outcome.cost, outcome.tokens) == ("rejected", 138, 120)
+    assert outcome.response is None
+
+
+def test_verified_tokenizer_remains_available_after_cache_is_removed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from task_platform.responses import estimate_input
+
+    cache = os.environ.get(
+        "TIKTOKEN_CACHE_DIR",
+        os.environ.get("DATA_GYM_CACHE_DIR", str(Path(tempfile.gettempdir()) / "data-gym-cache")),
+    )
+    asset = "fb374d419588a4632f3f557e76b4b70aebbca790"
+    local = tmp_path / asset
+    shutil.copyfile(Path(cache) / asset, local)
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(tmp_path))
+
+    payload = b'{"value":"bounded synthetic input"}'
+    verified = estimate_input(payload)
+    local.unlink()
+    assert estimate_input(payload) == verified
+
+
+@pytest.mark.asyncio
+async def test_worker_checks_tokenizer_before_loading_provider_identity(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        provider_commands, "load_settings", lambda _role: SimpleNamespace(dispatch_enabled=True)
+    )
+    monkeypatch.setattr(provider_commands, "load_profile", lambda: validate_profile(profile_data()))
+
+    def forbidden_secret(_key: str) -> NoReturn:
+        pytest.fail("Tokenizer must be validated before loading a provider key")
+
+    monkeypatch.setattr(provider_commands, "secret_setting", forbidden_secret)
+    with pytest.raises(ValueError, match="tokenizer_asset_unavailable"):
+        await provider_commands.worker_openai(once=True)

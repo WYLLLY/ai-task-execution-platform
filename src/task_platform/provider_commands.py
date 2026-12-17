@@ -46,6 +46,7 @@ async def worker_openai(once: bool) -> None:
     if not settings.dispatch_enabled:
         raise ValueError("Explicit dispatch opt-in required")
     profile = load_profile()
+    estimate_input(b"{}")  # Check the offline asset before consuming work or opening connections.
     # Loaded only in the worker command; neither API settings nor API mounts use this key.
     key = secret_setting("OPENAI_API_KEY")
     engine, control = create_engine(settings), create_engine(settings, control=True)
